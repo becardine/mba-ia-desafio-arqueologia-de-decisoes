@@ -1,0 +1,42 @@
+@startuml horalis-c2
+!include <C4/C4_Container>
+LAYOUT_WITH_LEGEND()
+title Horalis - C2 - Containers comprovados no Compose atual
+Person(equipe, "Equipe da clínica", "Navegador do painel")
+Person(paciente, "Paciente", "Recebe lembretes e usa o app")
+System_Ext(mobile, "App do paciente", "Cliente externo")
+System_Ext(meta, "Meta Cloud API", "WhatsApp; habilitado por configuração")
+System_Ext(twilio, "Twilio", "SMS; habilitado por configuração")
+System_Ext(sentry, "Sentry", "Ativo com DSN configurado")
+System_Boundary(h, "Horalis") {
+    Container(nginx, "nginx", "nginx 1.27.5", "HTTP local :8080; assets e proxy FastCGI")
+    Container(app, "app", "PHP 8.2-FPM / Laravel 10 / Blade", "Painel e API REST /api/v1")
+    Container(worker, "worker", "PHP 8.2 / Laravel queue:work", "Consome notificacoes e default; envia lembretes")
+    Container(scheduler, "scheduler", "PHP 8.2 / Laravel schedule:work", "Seleciona e enfileira lembretes a cada dez minutos")
+    ContainerDb(postgres, "postgres", "PostgreSQL 16.15", "Schema public compartilhado com tenant_id; tokens e failed_jobs")
+    ContainerDb(redis, "redis", "Redis 7.2.16 / Predis", "Fila, cache, travas e sessões")
+    ContainerDb(s3, "s3", "Adobe S3Mock 4.7.0", "API S3 local; bucket horalis-anexos")
+}
+Rel(equipe, nginx, "Usa painel", "HTTP/HTML, cookies, multipart")
+Rel(paciente, mobile, "Usa app", "Interface do cliente; fora de escopo")
+Rel(mobile, nginx, "Acessa /api/v1", "HTTP/JSON; Bearer Sanctum")
+Rel(nginx, app, "Encaminha PHP", "FastCGI/TCP :9000")
+Rel(app, postgres, "Consulta/grava dados e tokens", "SQL via PDO PostgreSQL/TCP :5432")
+Rel(app, redis, "Sessões e cache", "RESP/TCP :6379 via Predis")
+Rel(app, s3, "Grava objetos e assina URLs", "API S3/HTTP :9090")
+Rel(equipe, s3, "Baixa anexo autorizado", "HTTP GET com URL pré-assinada; 10 min")
+Rel(scheduler, postgres, "Seleciona agendamentos por clínica", "SQL via PDO PostgreSQL/TCP :5432")
+Rel(scheduler, redis, "Travas e despacho de jobs", "RESP/TCP :6379 via Predis")
+Rel(worker, redis, "Consome filas", "RESP/TCP :6379 via Predis")
+Rel(worker, postgres, "Lê agendamento e registra envio/falha", "SQL via PDO PostgreSQL/TCP :5432")
+Rel(worker, meta, "Tenta WhatsApp com consentimento", "HTTPS/JSON e Bearer; timeout 10s")
+Rel(worker, twilio, "Tenta SMS no fallback", "HTTPS/form e Basic Auth; timeout 10s")
+Rel(meta, paciente, "Entrega lembrete", "WhatsApp")
+Rel(twilio, paciente, "Entrega lembrete", "SMS")
+Rel(app, sentry, "Reporta exceções", "HTTPS/SDK Sentry")
+Rel(worker, sentry, "Reporta exceções", "HTTPS/SDK Sentry")
+Rel(scheduler, sentry, "Reporta exceções", "HTTPS/SDK Sentry")
+note as Limites
+Produção S3 e RDS/ElastiCache são relatos históricos, não IaC atual. Local: canais usam log e Sentry sem DSN. Não há MinIO, MailHog ou Meilisearch no Compose atual.
+end note
+@enduml

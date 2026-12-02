@@ -1,0 +1,23 @@
+@startuml horalis-c1
+!include <C4/C4_Context>
+LAYOUT_WITH_LEGEND()
+title Horalis - C1 - Contexto atual
+Person(equipe, "Equipe da clínica", "Recepção, profissional e admin; usam o painel")
+Person(paciente, "Paciente", "Usa app externo e recebe lembretes")
+System(horalis, "Horalis", "Agendamento multi-tenant; painel Blade, API v1 e lembretes")
+System_Ext(mobile, "App do paciente", "Cliente externo; implementação fora do repositório")
+System_Ext(meta, "Meta WhatsApp Cloud API", "Entrega de lembretes com consentimento")
+System_Ext(twilio, "Twilio SMS", "Canal de fallback")
+System_Ext(sentry, "Sentry", "Captura de exceções quando DSN configurado")
+Rel(equipe, horalis, "Opera agenda, pacientes e anexos", "HTTP; HTTPS depende do ambiente")
+Rel(paciente, mobile, "Consulta, agenda e cancela")
+Rel(mobile, horalis, "Consome API v1", "REST/JSON e Bearer Sanctum")
+Rel(horalis, meta, "Solicita envio de template", "HTTPS/JSON")
+Rel(horalis, twilio, "Solicita SMS", "HTTPS/form")
+Rel(meta, paciente, "Entrega lembrete", "WhatsApp")
+Rel(twilio, paciente, "Entrega lembrete", "SMS")
+Rel(horalis, sentry, "Reporta exceções", "HTTPS")
+note as Limites
+C2 detalha o Compose atual. Provedores são integrações disponíveis; drivers locais de lembrete usam log e DSN local é vazio.
+end note
+@enduml

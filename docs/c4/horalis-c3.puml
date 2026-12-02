@@ -1,0 +1,50 @@
+@startuml horalis-c3
+!include <C4/C4_Component>
+LAYOUT_WITH_LEGEND()
+title Horalis - C3 - Componentes do container app
+Container_Ext(nginx, "nginx", "nginx", "Entrada FastCGI")
+ContainerDb_Ext(postgres, "postgres", "PostgreSQL", "Dados compartilhados por tenant_id")
+ContainerDb_Ext(redis, "redis", "Redis", "Sessão e cache")
+ContainerDb_Ext(s3, "s3", "S3Mock local / API S3", "Objetos de anexos")
+System_Ext(sentry, "Sentry", "Captura de exceções se configurado")
+Container_Boundary(app, "app - PHP-FPM / Laravel 10") {
+    Component(routes, "Rotas e middleware HTTP", "Laravel", "routes/web.php, routes/api.php; CSRF, throttle e sessão")
+    Component(auth, "Autenticação", "Session / Sanctum", "Login da equipe e AuthController API; tokens de paciente")
+    Component(tenant, "IdentificarTenant e TenantContext", "Middleware / singleton", "Tenant do usuário autenticado; não depende de header")
+    Component(web, "Controllers do painel e views", "Controllers / Blade", "Agenda, pacientes, profissionais, lista de espera e anexos")
+    Component(api, "Controllers API v1 e Resource", "Controllers / JSON", "Horários, agendamentos e cancelamento do paciente")
+    Component(agenda, "Disponibilidade", "App/Agenda", "Faixas, feriados, bloqueios e conflitos")
+    Component(models, "Models Eloquent e escopo tenant", "Eloquent / BelongsToTenant / TenantScope", "Filtra com contexto ativo; persiste entidades")
+    Component(crypto, "Criptografia e HashCpf", "Laravel encrypted / HMAC-SHA256", "CPF e notas cifrados; hash de CPF para busca")
+    Component(anexos, "ArmazenamentoAnexos", "Laravel Storage / Flysystem S3", "Upload e URL temporária de dez minutos")
+    Component(events, "AgendamentoStatusAlterado", "Evento Laravel interno", "Disparado por Agendamento::alterarStatus após salvar")
+    Component(listeners, "RegistrarMudancaDeStatus e AvisarListaEspera", "Listeners síncronos", "Log e marcação de avisado_em; sem envio externo")
+    Component(errors, "Handler", "Sentry Laravel SDK", "Reporta exceções não tratadas")
+}
+Rel(nginx, routes, "Encaminha requisição", "FastCGI")
+Rel(routes, auth, "Autentica", "Middleware/PHP")
+Rel(auth, models, "Busca usuário/paciente e tokens", "Eloquent")
+Rel(routes, tenant, "Define contexto após autenticação", "Middleware/PHP")
+Rel(routes, web, "Roteia painel", "PHP")
+Rel(routes, api, "Roteia /api/v1", "PHP")
+Rel(auth, redis, "Mantém sessão do painel", "RESP/Predis")
+Rel(tenant, models, "Localiza clínica", "Eloquent")
+Rel(models, tenant, "Consulta contexto para escopo", "PHP")
+Rel(web, agenda, "Verifica disponibilidade", "PHP")
+Rel(api, agenda, "Consulta e valida horários", "PHP")
+Rel(web, models, "Consulta e altera entidades", "Eloquent")
+Rel(api, models, "Transações e dados do paciente", "Eloquent")
+Rel(agenda, models, "Consulta ocupação e bloqueios", "Eloquent")
+Rel(models, crypto, "Casts e hash ao salvar", "PHP")
+Rel(models, postgres, "Persiste dados e tokens", "SQL/PDO")
+Rel(web, anexos, "Grava e autoriza download", "PHP")
+Rel(anexos, s3, "Grava objeto e gera URL assinada", "API S3")
+Rel(anexos, models, "Persiste metadados", "Eloquent")
+Rel(models, events, "Despacha ao mudar status", "Evento interno/PHP")
+Rel(events, listeners, "Executa handlers do provider", "Síncrono/PHP")
+Rel(listeners, models, "Seleciona lista e grava avisado_em", "Eloquent")
+Rel(errors, sentry, "Reporta exceções", "HTTPS/SDK")
+note as Limites
+Worker e scheduler executam o mesmo código em outros containers, detalhados no C2. Não são componentes internos do FPM. Logs dos listeners são locais ao processo; lista de espera não envia mensagens.
+end note
+@enduml
